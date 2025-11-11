@@ -1,0 +1,25 @@
+{
+  "invoice_no": ["invoice no", "invoice number"],
+  "invoice_date": ["invoice date"],
+  "transaction_type": ["transaction type"],
+  "order_id": ["order id"],
+  "quantity": ["quantity"],
+  "item_description": ["item description", "product description"],
+  "hsn": ["hsn", "hsn code"],
+  "sku": ["sku"],
+  "tax_exclusive_gross": ["item amount", "tax exclusive amount"],
+  "cgst_tax": ["cgst amount"],
+  "sgst_tax": ["sgst amount"],
+  "igst_tax": ["igst amount"],
+  "utgst_tax": ["utgst amount"],
+  "compensatory_cess": ["cess amount"],
+  "total_tax_amount": ["tax amount"],
+  "ship_to_state": ["ship to state"],
+  "bill_from_state": ["bill from state"],
+  "shipping_amount": ["shipping amount"],
+  "promo_discounts": ["discount amount"],
+  "credit_note_no": ["credit note number"],
+  "credit_note_date": ["credit note date"],
+  "seller_gstin": ["seller gstin"]
+}
+

@@ -1,0 +1,82 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "GSTFlowAutomatorPayload",
+  "type": "object",
+  "required": ["gstin", "fp", "version", "hash", "b2cs", "supeco", "doc_issue"],
+  "properties": {
+    "gstin": {
+      "type": "string",
+      "pattern": "^[0-9A-Z]{15}$"
+    },
+    "fp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}$"
+    },
+    "version": {
+      "type": "string"
+    },
+    "hash": {
+      "type": "string"
+    },
+    "b2cs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["pos", "rt", "txval", "iamt", "camt", "samt", "csamt"],
+        "properties": {
+          "pos": { "type": "string", "pattern": "^[0-9]{2}$" },
+          "rt": { "type": "number" },
+          "txval": { "type": "number" },
+          "iamt": { "type": "number" },
+          "camt": { "type": "number" },
+          "samt": { "type": "number" },
+          "csamt": { "type": "number" }
+        }
+      }
+    },
+    "supeco": {
+      "type": "object",
+      "required": ["clttx"],
+      "properties": {
+        "clttx": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["supgstin", "suppval", "taxval", "igst", "cgst", "sgst", "cess"],
+            "properties": {
+              "supgstin": { "type": "string" },
+              "suppval": { "type": "number" },
+              "taxval": { "type": "number" },
+              "igst": { "type": "number" },
+              "cgst": { "type": "number" },
+              "sgst": { "type": "number" },
+              "cess": { "type": "number" }
+            }
+          }
+        }
+      }
+    },
+    "doc_issue": {
+      "type": "object",
+      "required": ["doc_det"],
+      "properties": {
+        "doc_det": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["doc_typ", "from", "to", "totnum", "cancel", "net_issue"],
+            "properties": {
+              "doc_typ": { "type": "string" },
+              "from": { "type": "string" },
+              "to": { "type": "string" },
+              "totnum": { "type": "integer" },
+              "cancel": { "type": "integer" },
+              "net_issue": { "type": "integer" }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+

@@ -1,0 +1,1 @@
+{"version":3,"file":"resultStore.d.ts","sourceRoot":"","sources":["../../src/services/resultStore.ts"],"names":[],"mappings":"AAAA,OAAO,KAAK,EAAE,gBAAgB,EAAE,MAAM,aAAa,CAAC;AAIpD,wBAAgB,oBAAoB,CAAC,OAAO,EAAE,gBAAgB,GAAG,IAAI,CAEpE;AAED,wBAAgB,mBAAmB,CAAC,MAAM,EAAE,MAAM,GAAG,gBAAgB,GAAG,SAAS,CAEhF;AAED,wBAAgB,qBAAqB,IAAI,gBAAgB,EAAE,CAE1D"}

@@ -1,0 +1,13 @@
+{
+  "amazon": {
+    "default": "27ABCDE1234F1Z5",
+    "backup": "29ABCDE1234F1Z3"
+  },
+  "flipkart": {
+    "default": "29BFFFF5678H1Z2"
+  },
+  "meesho": {
+    "default": "33CDEFG7890J1Z1"
+  }
+}
+
