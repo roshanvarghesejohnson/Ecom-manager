@@ -1,0 +1,7 @@
+"Invoice Number","Invoice Date","Transaction Type","Order ID","Quantity","Item Description","HSN","SKU","Total Item Value","CGST Amount","SGST Amount","IGST Amount","UTGST Amount","Compensatory Cess","Total Tax Amount","Ship-To State","Bill-From State","Shipping Amount","Promo Discounts","Credit Note Number","Credit Note Date","Seller GSTIN"
+"INV-001","2025-10-01","Invoice","OD-1001","1","Hybrid Bicycle","1234","SKU-001","1000","90","90","0","0","0","180","Karnataka","Karnataka","50","10","","","27ABCDE1234F1Z5"
+"INV-002","2025-10-05","Invoice","OD-1002","1","Electric Scooter","1234","SKU-002","2000","0","0","360","0","0","360","Delhi","Karnataka","100","0","","","27ABCDE1234F1Z5"
+
+
+
+

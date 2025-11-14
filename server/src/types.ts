@@ -26,6 +26,7 @@ export interface UploadedRow {
   taxable_value: number;
   gst_type: 'INTRA' | 'INTER';
   invoice_value: number;
+  platform: Platform;
 }
 
 export interface ParsingContext {
@@ -99,7 +100,13 @@ export interface ProcessedPayload {
   normalization: NormalizationResult;
   rawInputs: Record<string, unknown>[];
   createdAt: string;
+  platforms: Platform[];
+}
+
+export interface PlatformProcessResult {
   platform: Platform;
+  normalization: NormalizationResult;
+  rawRows: Record<string, unknown>[];
 }
 
 

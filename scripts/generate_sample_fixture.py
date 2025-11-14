@@ -69,7 +69,7 @@ def random_invoice(index: int) -> dict[str, str]:
         "Promo Discounts": f"{discount}",
         "Credit Note Number": "",
         "Credit Note Date": "",
-        "Seller GSTIN": "27ABCDE1234F1Z5",
+        "Seller GSTIN": "27AAICA3918J1CT"
     }
 
 
@@ -89,6 +89,9 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+
 
 
 

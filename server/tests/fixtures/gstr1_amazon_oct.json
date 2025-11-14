@@ -1,0 +1,52 @@
+{
+  "gstin": "27ABCDE1234F1Z5",
+  "fp": "2025-10",
+  "version": "GSTFLOW-AUTOMATOR-1.0.0",
+  "hash": "22371f7f75632150ae073ab4d933ccfeeb846d1665e1df1d2c2f2695a91fd434",
+  "b2cs": [
+    {
+      "pos": "07",
+      "rt": 17.14,
+      "txval": 2100,
+      "iamt": 360,
+      "camt": 0,
+      "samt": 0,
+      "csamt": 0
+    },
+    {
+      "pos": "29",
+      "rt": 17.31,
+      "txval": 1040,
+      "iamt": 0,
+      "camt": 90,
+      "samt": 90,
+      "csamt": 0
+    }
+  ],
+  "supeco": {
+    "clttx": [
+      {
+        "supgstin": "27ABCDE1234F1Z5",
+        "suppval": 3680,
+        "taxval": 3140,
+        "igst": 360,
+        "cgst": 90,
+        "sgst": 90,
+        "cess": 0
+      }
+    ]
+  },
+  "doc_issue": {
+    "doc_det": [
+      {
+        "doc_typ": "INV",
+        "from": "INV-001",
+        "to": "INV-002",
+        "totnum": 2,
+        "cancel": 0,
+        "net_issue": 2
+      }
+    ]
+  }
+}
+

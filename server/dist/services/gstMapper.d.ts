@@ -1,4 +1,4 @@
-import type { GstPayload, NormalizationResult, Platform, ProcessedPayload } from '../types.js';
-export declare function buildGstPayload(platform: Platform, normalization: NormalizationResult): GstPayload;
-export declare function buildProcessedPayload(platform: Platform, normalization: NormalizationResult, rawInputs: Record<string, unknown>[]): ProcessedPayload;
+import type { GstPayload, NormalizationResult, PlatformProcessResult, ProcessedPayload } from '../types.js';
+export declare function buildGstPayload(platformResults: PlatformProcessResult[], normalization: NormalizationResult): GstPayload;
+export declare function buildProcessedPayload(platformResults: PlatformProcessResult[], normalization: NormalizationResult, rawInputs: Record<string, unknown>[]): ProcessedPayload;
 //# sourceMappingURL=gstMapper.d.ts.map

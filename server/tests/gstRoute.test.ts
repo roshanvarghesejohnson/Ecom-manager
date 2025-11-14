@@ -18,6 +18,7 @@ describe('GST routes', () => {
     expect(response.body.output.b2cs).toBeInstanceOf(Array);
     expect(response.body.sellerGstin).toBe('27ABCDE1234F1Z5');
     expect(response.body.previewRows).toHaveLength(1);
+    expect(response.body.platforms).toEqual(['amazon']);
   });
 });
 

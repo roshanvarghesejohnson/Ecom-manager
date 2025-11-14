@@ -31,6 +31,7 @@ interface GstResponse {
   aggregates: Aggregates;
   anomalies: string[];
   previewRows: PreviewRow[];
+  platforms?: Platform[];
 }
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000';
@@ -61,29 +62,48 @@ function JsonViewer({ data }: { data: Record<string, unknown> }) {
   );
 }
 
+interface FileEntry {
+  file: File;
+  platform: Platform;
+}
+
 function App() {
   const [activeTab, setActiveTab] = useState<(typeof APP_TABS)[number]['id']>('upload');
   const [platform, setPlatform] = useState<Platform>('amazon');
-  const [files, setFiles] = useState<File[]>([]);
+  const [fileEntries, setFileEntries] = useState<FileEntry[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [response, setResponse] = useState<GstResponse | null>(null);
 
   const handleFilesChange = (event: ChangeEvent<HTMLInputElement>) => {
     if (!event.target.files) return;
-    setFiles(Array.from(event.target.files));
+    const incoming = Array.from(event.target.files).map((file) => ({
+      file,
+      platform,
+    }));
+    setFileEntries((previous) => [...previous, ...incoming]);
     setError(null);
+    event.target.value = '';
+  };
+
+  const handleRemoveFile = (index: number) => {
+    setFileEntries((previous) => previous.filter((_, idx) => idx !== index));
+  };
+
+  const handleClearFiles = () => {
+    setFileEntries([]);
   };
 
   const handleGenerate = async () => {
-    if (files.length === 0) {
+    if (fileEntries.length === 0) {
       setError('Please select at least one report file.');
       return;
     }
 
     const formData = new FormData();
-    formData.append('platform', platform);
-    files.forEach((file) => formData.append('files', file));
+    fileEntries.forEach((entry) => formData.append('files', entry.file));
+    const platformAssignments = fileEntries.map((entry) => entry.platform);
+    formData.append('platform', JSON.stringify(platformAssignments));
 
     setIsSubmitting(true);
     setError(null);
@@ -99,6 +119,9 @@ function App() {
       }
       const data = (await res.json()) as GstResponse;
       setResponse(data);
+      if (data.platforms && data.platforms.length === 1) {
+        setPlatform(data.platforms[0] as Platform);
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unexpected error';
       setError(message);
@@ -163,12 +186,28 @@ function App() {
           className="hidden-input"
           onChange={handleFilesChange}
         />
-        {files.length > 0 && (
-          <ul className="file-list">
-            {files.map((file) => (
-              <li key={file.name}>{file.name}</li>
-            ))}
-          </ul>
+        {fileEntries.length > 0 && (
+          <>
+            <ul className="file-list">
+              {fileEntries.map((entry, index) => (
+                <li key={`${entry.platform}-${entry.file.name}-${index}`}>
+                  <span className="file-name">{entry.file.name}</span>
+                  <span className="file-pill">{entry.platform.toUpperCase()}</span>
+                  <button
+                    className="remove-button"
+                    type="button"
+                    onClick={() => handleRemoveFile(index)}
+                    aria-label={`Remove ${entry.file.name}`}
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <button className="clear-button" type="button" onClick={handleClearFiles}>
+              Clear selected files
+            </button>
+          </>
         )}
       </div>
 

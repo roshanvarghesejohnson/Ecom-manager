@@ -28,21 +28,27 @@ function deriveFilingPeriod(rows) {
     const mostRecent = dates.sort((a, b) => b.getTime() - a.getTime())[0];
     return `${mostRecent.getFullYear()}-${String(mostRecent.getMonth() + 1).padStart(2, '0')}`;
 }
-function resolveSupplierGstin(platform, fallback) {
-    const config = supplierConfig[platform];
-    if (!config) {
-        return fallback || '00AAAAA0000A1Z5';
-    }
-    const values = Object.values(config);
-    if (values.includes(fallback)) {
-        return fallback;
-    }
-    return values[0] ?? fallback ?? '00AAAAA0000A1Z5';
-}
-export function buildGstPayload(platform, normalization) {
+export function buildGstPayload(platformResults, normalization) {
     const filingPeriod = deriveFilingPeriod(normalization.rows);
+    const defaultPlatform = platformResults[0]?.platform ?? 'amazon';
+    const supplierLookup = new Map();
+    platformResults.forEach((result) => {
+        if (result.normalization.sellerGstin) {
+            supplierLookup.set(result.normalization.sellerGstin, result.platform);
+        }
+        result.normalization.rows.forEach((row) => {
+            if (row.seller_gstin && !supplierLookup.has(row.seller_gstin)) {
+                supplierLookup.set(row.seller_gstin, row.platform);
+            }
+        });
+    });
     const gstin = normalization.sellerGstin ||
-        resolveSupplierGstin(platform, normalization.rows[0]?.seller_gstin ?? '');
+        platformResults
+            .map((result) => result.normalization.sellerGstin)
+            .find((candidate) => candidate) ||
+        supplierConfig[defaultPlatform]?.default ||
+        normalization.rows[0]?.seller_gstin ||
+        '00AAAAA0000A1Z5';
     const payload = {
         gstin,
         fp: filingPeriod,
@@ -50,10 +56,15 @@ export function buildGstPayload(platform, normalization) {
         hash: '',
         b2cs: normalization.aggregates.b2cs,
         supeco: {
-            clttx: normalization.aggregates.supeco.map((entry) => ({
-                ...entry,
-                supgstin: resolveSupplierGstin(platform, entry.supgstin),
-            })),
+            clttx: normalization.aggregates.supeco.map((entry) => {
+                const owningPlatform = supplierLookup.get(entry.supgstin) ?? defaultPlatform;
+                const platformConfig = supplierConfig[owningPlatform] ?? {};
+                const defaultSupplier = Object.values(platformConfig).find((value) => value) ?? entry.supgstin;
+                return {
+                    ...entry,
+                    supgstin: defaultSupplier,
+                };
+            }),
         },
         doc_issue: {
             doc_det: normalization.aggregates.docIssue,
@@ -67,19 +78,19 @@ export function buildGstPayload(platform, normalization) {
     validateGstPayload(payload);
     return payload;
 }
-export function buildProcessedPayload(platform, normalization, rawInputs) {
+export function buildProcessedPayload(platformResults, normalization, rawInputs) {
     const fileId = crypto
         .createHash('sha1')
         .update(JSON.stringify(rawInputs).slice(0, 4096))
         .digest('hex');
-    const gstPayload = buildGstPayload(platform, normalization);
+    const gstPayload = buildGstPayload(platformResults, normalization);
     const processed = {
         fileId,
         gstPayload,
         normalization,
         rawInputs,
         createdAt: new Date().toISOString(),
-        platform,
+        platforms: platformResults.map((result) => result.platform),
     };
     return processed;
 }

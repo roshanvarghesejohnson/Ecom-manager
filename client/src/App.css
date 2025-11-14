@@ -151,6 +151,62 @@
   font-size: 0.95rem;
 }
 
+.file-list li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: rgba(30, 41, 59, 0.6);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 999px;
+  padding: 0.4rem 0.9rem;
+}
+
+.file-name {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-pill {
+  background: rgba(37, 99, 235, 0.35);
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  color: #bfdbfe;
+}
+
+.remove-button {
+  background: transparent;
+  border: none;
+  color: #f87171;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+
+.remove-button:hover {
+  color: #fecaca;
+}
+
+.clear-button {
+  margin-top: 0.75rem;
+  align-self: flex-start;
+  background: transparent;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  color: #cbd5f5;
+  border-radius: 8px;
+  padding: 0.45rem 1.1rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.clear-button:hover {
+  border-color: rgba(148, 163, 184, 0.4);
+}
+
 .primary-button {
   background: linear-gradient(135deg, #2563eb, #7c3aed);
   color: #ffffff;

@@ -1,5 +1,5 @@
-import { calculateAggregates } from '../src/services/parserService';
-import type { UploadedRow } from '../src/types';
+import { calculateAggregates } from '../src/services/processors/baseProcessor';
+import type { Platform, UploadedRow } from '../src/types';
 
 function rowFactory(overrides: Partial<UploadedRow> = {}): UploadedRow {
   return {
@@ -28,6 +28,7 @@ function rowFactory(overrides: Partial<UploadedRow> = {}): UploadedRow {
     taxable_value: overrides.taxable_value ?? 105,
     gst_type: overrides.gst_type ?? 'INTRA',
     invoice_value: overrides.invoice_value ?? 123,
+    platform: overrides.platform ?? ('amazon' as Platform),
   };
 }
 

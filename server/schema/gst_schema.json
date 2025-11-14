@@ -42,15 +42,15 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["supgstin", "suppval", "taxval", "igst", "cgst", "sgst", "cess"],
+            "required": ["supgstin", "suppval", "igst", "cgst", "sgst", "cess", "flag"],
             "properties": {
               "supgstin": { "type": "string" },
               "suppval": { "type": "number" },
-              "taxval": { "type": "number" },
               "igst": { "type": "number" },
               "cgst": { "type": "number" },
               "sgst": { "type": "number" },
-              "cess": { "type": "number" }
+              "cess": { "type": "number" },
+              "flag": { "type": "string" }
             }
           }
         }
@@ -79,6 +79,9 @@
     }
   }
 }
+
+
+
 
 
 

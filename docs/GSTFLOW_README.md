@@ -11,6 +11,8 @@ GSTFlow Automator converts marketplace settlement exports into GST-ready JSON (G
 - **Schema validation**: Validates payloads against a bundled JSON schema using `jsonschema`.
 - **Dark-themed UI**: Greeting header, tabbed navigation (Upload, Dashboard, Settings, About), normalized preview grid, collapsible JSON viewer, download controls.
 - **Config isolation**: Supplier GSTINs and POS codes live on the server only and are not exposed to the client.
+- **Isolated platform processors**: Dedicated modules for Amazon, Flipkart, and Meesho encapsulate parsing + mapping logic so changes remain platform-scoped.
+- **Cross-platform aggregation**: Upload files from multiple marketplaces in one request—the system merges them into a single GSTR-1 payload with deterministic grouping.
 
 ## Architecture Overview
 
@@ -25,8 +27,10 @@ server/ (Express + TypeScript)
     index.ts               # App bootstrap, static hosting, middleware
     routes/gst.ts          # /api/gst/process & export endpoints
     services/
-      parserService.ts     # Parsing, normalization, aggregation
-      gstMapper.ts         # GST payload builder
+      processors/          # Platform-specific processors + shared base helpers
+      dataAggregator.ts    # Merges platform responses into a single normalization
+      gstProcessor.ts      # End-to-end orchestration for GST generation
+      gstMapper.ts         # GST payload builder + hashing
       exportService.ts     # Excel generation via xlsx
       resultStore.ts       # In-memory storage for generated payloads
     utils/validation.ts    # JSON schema validation
@@ -42,7 +46,7 @@ scripts/                   # Build helpers
 | Endpoint | Method | Description |
 | --- | --- | --- |
 | `/health` | GET | Readiness probe |
-| `/api/gst/process` | POST | Multipart upload handler. Accepts `platform` field and `files`. Returns GST JSON, aggregates, preview rows, anomalies, and `fileId`. |
+| `/api/gst/process` | POST | Multipart upload handler. Accepts `files` plus a `platform` string/JSON array (one entry per file). Returns GST JSON, aggregates, preview rows, anomalies, and `fileId`. |
 | `/api/gst/export/json?fileId=` | GET | Download GST JSON for a processed upload |
 | `/api/gst/export/xlsx?fileId=` | GET | Download Excel workbook for a processed upload |
 

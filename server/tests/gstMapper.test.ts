@@ -1,6 +1,6 @@
 import { buildGstPayload } from '../src/services/gstMapper';
-import { calculateAggregates } from '../src/services/parserService';
-import type { NormalizationResult, UploadedRow } from '../src/types';
+import { calculateAggregates } from '../src/services/processors/baseProcessor';
+import type { NormalizationResult, Platform, PlatformProcessResult, UploadedRow } from '../src/types';
 
 const baseRow: UploadedRow = {
   invoice_no: 'INV-1',
@@ -28,6 +28,7 @@ const baseRow: UploadedRow = {
   taxable_value: 1040,
   gst_type: 'INTRA',
   invoice_value: 1220,
+  platform: 'amazon',
 };
 
 function buildNormalization(rows: UploadedRow[]): NormalizationResult {
@@ -42,7 +43,14 @@ function buildNormalization(rows: UploadedRow[]): NormalizationResult {
 describe('buildGstPayload', () => {
   it('creates a valid payload with hash and filing period', () => {
     const normalization = buildNormalization([baseRow]);
-    const payload = buildGstPayload('amazon', normalization);
+    const platformResults: PlatformProcessResult[] = [
+      {
+        platform: 'amazon',
+        normalization,
+        rawRows: [],
+      },
+    ];
+    const payload = buildGstPayload(platformResults, normalization);
 
     expect(payload.gstin).toBe('27ABCDE1234F1Z5');
     expect(payload.fp).toBe('2025-07');
@@ -56,9 +64,16 @@ describe('buildGstPayload', () => {
   });
 
   it('falls back to supplier config when GSTIN missing', () => {
-    const row = { ...baseRow, seller_gstin: '' };
+    const row = { ...baseRow, seller_gstin: '', platform: 'flipkart' as Platform };
     const normalization = buildNormalization([row]);
-    const payload = buildGstPayload('flipkart', normalization);
+    const platformResults: PlatformProcessResult[] = [
+      {
+        platform: 'flipkart',
+        normalization,
+        rawRows: [],
+      },
+    ];
+    const payload = buildGstPayload(platformResults, normalization);
     expect(payload.gstin).toBeDefined();
     expect(payload.gstin).toMatch(/^[0-9A-Z]{15}$/);
   });
