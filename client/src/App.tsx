@@ -3,38 +3,30 @@ import type { ChangeEvent } from 'react';
 
 import './App.css';
 
-type Platform = 'amazon' | 'flipkart' | 'meesho';
-
-interface Aggregates {
-  totalInvoices: number;
-  totalTaxableValue: number;
-  totalTax: number;
-  totalInvoiceValue: number;
-}
-
-interface PreviewRow {
-  invoice_no: string;
-  invoice_date: string;
-  transaction_type: string;
-  order_id: string;
-  taxable_value: number;
-  total_tax_amount: number;
-  invoice_value: number;
-  ship_to_state: string;
-  seller_gstin: string;
-}
+type Platform = 'amazon' | 'flipkart' | 'meesho' | 'auto';
 
 interface GstResponse {
+  status: string;
+  file: string;
+  json: Record<string, unknown>;
   fileId: string;
-  output: Record<string, unknown>;
-  sellerGstin: string;
-  aggregates: Aggregates;
-  anomalies: string[];
-  previewRows: PreviewRow[];
-  platforms?: Platform[];
 }
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000';
+interface MultiFileResult {
+  fileName: string;
+  platform: string;
+  status: 'success' | 'error';
+  gst_json?: Record<string, unknown>;
+  fileId?: string;
+  error?: string;
+}
+
+interface MultiFileResponse {
+  status: 'success' | 'partial_success';
+  results: MultiFileResult[];
+}
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000';
 
 const APP_TABS = [
   { id: 'upload', label: 'Upload' },
@@ -63,6 +55,7 @@ function JsonViewer({ data }: { data: Record<string, unknown> }) {
 }
 
 interface FileEntry {
+  id: string;
   file: File;
   platform: Platform;
 }
@@ -74,20 +67,41 @@ function App() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [response, setResponse] = useState<GstResponse | null>(null);
+  const [multiResponse, setMultiResponse] = useState<MultiFileResponse | null>(null);
 
   const handleFilesChange = (event: ChangeEvent<HTMLInputElement>) => {
     if (!event.target.files) return;
-    const incoming = Array.from(event.target.files).map((file) => ({
+    const files = Array.from(event.target.files);
+    
+    // Validate file types
+    const validFiles = files.filter((file) => {
+      const ext = file.name.toLowerCase().split('.').pop();
+      return ext === 'csv' || ext === 'xlsx' || ext === 'xls';
+    });
+    
+    if (validFiles.length !== files.length) {
+      setError('Only CSV and XLSX files are supported.');
+    }
+    
+    const incoming = validFiles.map((file) => ({
+      id: `${Date.now()}-${Math.random()}`,
       file,
-      platform,
+      platform: platform as Platform,
     }));
-    setFileEntries((previous) => [...previous, ...incoming]);
+    
+    setFileEntries((prev) => [...prev, ...incoming]);
     setError(null);
     event.target.value = '';
   };
 
-  const handleRemoveFile = (index: number) => {
-    setFileEntries((previous) => previous.filter((_, idx) => idx !== index));
+  const handleRemoveFile = (id: string) => {
+    setFileEntries((previous) => previous.filter((entry) => entry.id !== id));
+  };
+
+  const handlePlatformChange = (id: string, newPlatform: Platform) => {
+    setFileEntries((previous) =>
+      previous.map((entry) => (entry.id === id ? { ...entry, platform: newPlatform } : entry))
+    );
   };
 
   const handleClearFiles = () => {
@@ -100,27 +114,54 @@ function App() {
       return;
     }
 
+    // Validate file sizes (max 10MB per file)
+    const maxSize = 10 * 1024 * 1024; // 10MB
+    const oversizedFiles = fileEntries.filter((entry) => entry.file.size > maxSize);
+    if (oversizedFiles.length > 0) {
+      setError(`File size exceeds 10MB limit: ${oversizedFiles.map((e) => e.file.name).join(', ')}`);
+      return;
+    }
+
     const formData = new FormData();
-    fileEntries.forEach((entry) => formData.append('files', entry.file));
-    const platformAssignments = fileEntries.map((entry) => entry.platform);
-    formData.append('platform', JSON.stringify(platformAssignments));
+    
+    // Build platform mapping
+    const platforms: Record<string, string> = {};
+    fileEntries.forEach((entry) => {
+      const platform = entry.platform === 'auto' ? 'auto' : entry.platform;
+      platforms[entry.file.name] = platform;
+    });
+
+    // Append files (FastAPI expects 'files' for List[UploadFile])
+    fileEntries.forEach((entry) => {
+      formData.append('files', entry.file);
+    });
+
+    // Append platform mapping as JSON
+    formData.append('platforms', JSON.stringify(platforms));
 
     setIsSubmitting(true);
     setError(null);
+    setResponse(null);
+    setMultiResponse(null);
 
     try {
-      const res = await fetch(`${API_BASE_URL}/api/gst/process`, {
-        method: 'POST',
-        body: formData,
-      });
+      // Use /api/gst/generate for multi-file support
+      const url = `${API_BASE_URL}/api/gst/generate`;
+      const res = await fetch(url, { method: 'POST', body: formData });
+      
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.message || 'Failed to generate GST JSON');
+        throw new Error(body.detail || body.message || 'Failed to generate GST JSON');
       }
-      const data = (await res.json()) as GstResponse;
-      setResponse(data);
-      if (data.platforms && data.platforms.length === 1) {
-        setPlatform(data.platforms[0] as Platform);
+      
+      const data = await res.json();
+      
+      // Check if it's a multi-file response
+      if (data.results && Array.isArray(data.results)) {
+        setMultiResponse(data as MultiFileResponse);
+      } else {
+        // Single file response (backward compatibility)
+        setResponse(data as GstResponse);
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unexpected error';
@@ -132,10 +173,14 @@ function App() {
 
   const handleDownload = async (mode: 'json' | 'xlsx') => {
     if (!response?.fileId) return;
+    handleDownloadForFile(response.fileId, mode);
+  };
+
+  const handleDownloadForFile = async (fileId: string, mode: 'json' | 'xlsx') => {
     const endpoint =
       mode === 'json'
-        ? `${API_BASE_URL}/api/gst/export/json?fileId=${response.fileId}`
-        : `${API_BASE_URL}/api/gst/export/xlsx?fileId=${response.fileId}`;
+        ? `${API_BASE_URL}/api/gst/export/json?fileId=${fileId}`
+        : `${API_BASE_URL}/api/gst/export/xlsx?fileId=${fileId}`;
     const res = await fetch(endpoint);
     if (!res.ok) {
       setError('Could not download file. Please re-generate and try again.');
@@ -146,7 +191,7 @@ function App() {
     const anchor = document.createElement('a');
     anchor.href = url;
     anchor.download =
-      mode === 'json' ? `gstflow-${response.fileId}.json` : `gstflow-${response.fileId}.xlsx`;
+      mode === 'json' ? `gstflow-${fileId}.json` : `gstflow-${fileId}.xlsx`;
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
@@ -177,26 +222,40 @@ function App() {
       <div className="upload-box">
         <label htmlFor="file-upload" className="upload-label">
           <span className="upload-title">Browse files</span>
-          <span className="upload-helper">Supports CSV, XLS, XLSX. Multiple files allowed.</span>
+          <span className="upload-helper">
+            Upload one or more CSV/XLS/XLSX files. {fileEntries.length > 0 && `(${fileEntries.length} selected)`}
+          </span>
         </label>
         <input
           id="file-upload"
           type="file"
           multiple
+          accept=".csv,.xlsx,.xls"
           className="hidden-input"
           onChange={handleFilesChange}
         />
         {fileEntries.length > 0 && (
           <>
             <ul className="file-list">
-              {fileEntries.map((entry, index) => (
-                <li key={`${entry.platform}-${entry.file.name}-${index}`}>
-                  <span className="file-name">{entry.file.name}</span>
-                  <span className="file-pill">{entry.platform.toUpperCase()}</span>
+              {fileEntries.map((entry) => (
+                <li key={entry.id} className="file-entry-item">
+                  <span className="file-name" title={entry.file.name}>
+                    {entry.file.name} ({(entry.file.size / 1024).toFixed(1)} KB)
+                  </span>
+                  <select
+                    className="platform-select"
+                    value={entry.platform}
+                    onChange={(e) => handlePlatformChange(entry.id, e.target.value as Platform)}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <option value="auto">Auto-detect</option>
+                    <option value="amazon">Amazon</option>
+                    <option value="flipkart">Flipkart</option>
+                  </select>
                   <button
                     className="remove-button"
                     type="button"
-                    onClick={() => handleRemoveFile(index)}
+                    onClick={() => handleRemoveFile(entry.id)}
                     aria-label={`Remove ${entry.file.name}`}
                   >
                     ×
@@ -205,7 +264,7 @@ function App() {
               ))}
             </ul>
             <button className="clear-button" type="button" onClick={handleClearFiles}>
-              Clear selected files
+              Clear all files
             </button>
           </>
         )}
@@ -220,34 +279,8 @@ function App() {
       {response && (
         <div className="results-grid">
           <div className="result-card">
-            <h3>Summary</h3>
-            <p>
-              <strong>Seller GSTIN:</strong> {response.sellerGstin || 'Not detected'}
-            </p>
-            <div className="summary-grid">
-              <div>
-                <span className="summary-label">Invoices</span>
-                <span className="summary-value">{response.aggregates.totalInvoices}</span>
-              </div>
-              <div>
-                <span className="summary-label">Taxable Value</span>
-                <span className="summary-value">
-                  ₹{response.aggregates.totalTaxableValue.toLocaleString('en-IN')}
-                </span>
-              </div>
-              <div>
-                <span className="summary-label">Total Tax</span>
-                <span className="summary-value">
-                  ₹{response.aggregates.totalTax.toLocaleString('en-IN')}
-                </span>
-              </div>
-              <div>
-                <span className="summary-label">Invoice Value</span>
-                <span className="summary-value">
-                  ₹{response.aggregates.totalInvoiceValue.toLocaleString('en-IN')}
-                </span>
-              </div>
-            </div>
+            <h3>Generation Complete</h3>
+            <p>File ready: {response.file}</p>
             <div className="actions">
               <button className="secondary-button" type="button" onClick={() => handleDownload('json')}>
                 Download JSON
@@ -259,52 +292,60 @@ function App() {
           </div>
 
           <div className="result-card">
-            <h3>Normalized Preview</h3>
-            <div className="table-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Invoice</th>
-                    <th>Date</th>
-                    <th>Order</th>
-                    <th>Taxable</th>
-                    <th>Tax</th>
-                    <th>Invoice Total</th>
-                    <th>Ship State</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {response.previewRows.map((row) => (
-                    <tr key={`${row.invoice_no}-${row.order_id}`}>
-                      <td>{row.invoice_no}</td>
-                      <td>{row.invoice_date}</td>
-                      <td>{row.order_id}</td>
-                      <td>₹{row.taxable_value.toLocaleString('en-IN')}</td>
-                      <td>₹{row.total_tax_amount.toLocaleString('en-IN')}</td>
-                      <td>₹{row.invoice_value.toLocaleString('en-IN')}</td>
-                      <td>{row.ship_to_state}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="result-card">
             <h3>GST JSON</h3>
-            <JsonViewer data={response.output} />
+            <JsonViewer data={response.json} />
           </div>
+        </div>
+      )}
 
-          {response.anomalies.length > 0 && (
-            <div className="result-card">
-              <h3>Anomalies</h3>
-              <ul className="anomaly-list">
-                {response.anomalies.map((message, index) => (
-                  <li key={`${message}-${index}`}>{message}</li>
-                ))}
-              </ul>
+      {multiResponse && (
+        <div className="results-grid" style={{ gridTemplateColumns: '1fr' }}>
+          <div className="result-card">
+            <h3>
+              {multiResponse.status === 'success' ? 'All Files Processed' : 'Partial Success'}
+            </h3>
+            <div className="file-results-list">
+              {multiResponse.results.map((result, idx) => (
+                <div key={idx} className="file-result-item">
+                  <div className="file-result-header">
+                    <span className="file-result-name">{result.fileName}</span>
+                    <span className={`file-result-status ${result.status}`}>
+                      {result.status === 'success' ? '✓ Success' : '✗ Error'}
+                    </span>
+                  </div>
+                  {result.status === 'success' && result.fileId && (
+                    <div className="actions">
+                      <button
+                        className="secondary-button"
+                        type="button"
+                        onClick={() => handleDownloadForFile(result.fileId!, 'json')}
+                      >
+                        Download JSON
+                      </button>
+                      <button
+                        className="secondary-button"
+                        type="button"
+                        onClick={() => handleDownloadForFile(result.fileId!, 'xlsx')}
+                      >
+                        Download Excel
+                      </button>
+                    </div>
+                  )}
+                  {result.status === 'error' && (
+                    <p className="error-banner" style={{ marginTop: '0.5rem', fontSize: '0.9rem' }}>
+                      {result.error || 'Processing failed'}
+                    </p>
+                  )}
+                  {result.status === 'success' && result.gst_json && (
+                    <details style={{ marginTop: '0.5rem' }}>
+                      <summary>View GST JSON</summary>
+                      <JsonViewer data={result.gst_json} />
+                    </details>
+                  )}
+                </div>
+              ))}
             </div>
-          )}
+          </div>
         </div>
       )}
     </section>

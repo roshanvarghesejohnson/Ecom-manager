@@ -1,0 +1,185 @@
+================================================================================
+                    GST PROCESSING FLOW - SIMPLIFIED
+================================================================================
+
+1. FILE UPLOAD
+   └─> POST /api/gst/amazon
+       └─> Extract file from request (_normalize_file)
+       └─> Validate/Default period (_coerce_period) → MMYYYY format
+
+2. FILE READING
+   └─> _read_file_directly()
+       └─> Read CSV/XLSX with pandas
+       └─> Preserve original column names
+       └─> Clean NaN values
+       └─> Return: List[Dict] with original column names
+
+3. DATA MAPPING
+   └─> map_amazon_rows(records)
+       └─> For each row:
+           ├─> Check essential fields exist
+           │   ├─> Invoice Number
+           │   ├─> Invoice Date
+           │   ├─> Ship To State
+           │   └─> Tax Exclusive Gross
+           │
+           ├─> If missing → Log warning, skip row
+           │
+           └─> If valid → Extract to normalized format:
+               ├─> invoice_number (string)
+               ├─> invoice_date (string)
+               ├─> ship_to_state (string)
+               ├─> principal_amount_basis (float)
+               ├─> igst_tax, cgst_tax, sgst_tax (float)
+               ├─> igst_rate, cgst_rate, sgst_rate (float)
+               ├─> shipment_type (string)
+               └─> tcs_igst_amount, tcs_cgst_amount, tcs_sgst_amount (float)
+       └─> Return: (invoices: List[Dict], seller_gstin: str)
+
+4. GSTR GENERATION
+   └─> generate_gstr1(invoices, seller_gstin, period, etin)
+       │
+       ├─> Initialize:
+       │   ├─> seller_state = first 2 digits of seller_gstin
+       │   ├─> fp = period (MMYYYY) or current date (YYYY-MM) ❌ INCONSISTENT
+       │   ├─> b2cs_map = {}  # Key: (sply_ty, rate, pos)
+       │   ├─> supeco_totals = {suppval: 0, igst: 0, cgst: 0, sgst: 0}
+       │   └─> doc_numbers = []
+       │
+       └─> For each invoice:
+           │
+           ├─> Add invoice_number to doc_numbers
+           │
+           ├─> Determine POS:
+           │   └─> _determine_pos(ship_to_state) → state code (e.g., "27", "29")
+           │
+           ├─> Determine Supply Type:
+           │   ├─> If pos == seller_state → sply_ty = "INTRA"
+           │   └─> Else → sply_ty = "INTER"
+           │
+           ├─> Calculate Rate:
+           │   ├─> If igst_rate > 0 → rate = igst_rate
+           │   └─> Else → rate = cgst_rate + sgst_rate
+           │
+           ├─> Determine Sign:
+           │   ├─> If shipment_type starts with "ship" → sign = +1
+           │   └─> Else (credit note) → sign = -1
+           │
+           ├─> Update B2CS Bucket:
+           │   ├─> key = (sply_ty, round(rate, 2), pos)
+           │   ├─> bucket = b2cs_map[key]
+           │   ├─> bucket["txval"] += principal_amount_basis * sign
+           │   │
+           │   └─> Update Tax Amounts:
+           │       ├─> If INTER:
+           │       │   └─> bucket["iamt"] += igst_tax * sign
+           │       └─> If INTRA:
+           │           ├─> bucket["camt"] += cgst_tax * sign
+           │           └─> bucket["samt"] += sgst_tax * sign
+           │
+           └─> Update Supeco Totals:
+               ├─> supeco_totals["suppval"] += abs(principal_amount_basis)
+               ├─> supeco_totals["igst"] += tcs_igst_amount
+               ├─> supeco_totals["cgst"] += tcs_cgst_amount
+               └─> supeco_totals["sgst"] += tcs_sgst_amount
+       │
+       ├─> Build B2CS Array:
+       │   └─> For each bucket in b2cs_map where txval > 0:
+       │       └─> {
+       │           "sply_ty": key[0],
+       │           "pos": key[2],
+       │           "rt": key[1],
+       │           "txval": round2(bucket["txval"]),
+       │           "iamt": round2(bucket["iamt"]),
+       │           "camt": round2(bucket["camt"]),
+       │           "samt": round2(bucket["samt"]),
+       │           "csamt": 0.0
+       │       }
+       │
+       ├─> Build Supeco Object: ❌ ISSUES HERE
+       │   └─> {
+       │       "clttx": [{
+       │           "etin": etin or DEFAULT_ETIN,  ❌ Should be "supgstin"
+       │           "suppval": round2(supeco_totals["suppval"]),
+       │           "igst": round2(supeco_totals["igst"]),
+       │           "cgst": round2(supeco_totals["cgst"]),
+       │           "sgst": round2(supeco_totals["sgst"]),
+       │           ❌ Missing: "taxval", "cess", "flag"
+       │       }]
+       │   }
+       │
+       ├─> Build Document Ranges:
+       │   └─> _doc_ranges(doc_numbers)
+       │       ├─> Parse invoice numbers (IN-XXX, CN-XXX)
+       │       ├─> Group by prefix (IN/CN)
+       │       ├─> Find consecutive ranges
+       │       └─> Return: [
+       │           {
+       │               "doc_typ": "INV" or "CRN",
+       │               "from": "IN-001",
+       │               "to": "IN-100",
+       │               "totnum": 100,
+       │               "cancel": 0,
+       │               "net_issue": 100
+       │           }
+       │       ]
+       │
+       └─> Build Final Result:
+           └─> {
+               "gstin": seller_gstin,
+               "fp": fp,  ❌ Format inconsistency
+               "version": "PYGST-1.0",  ❌ Should be "GSTFLOW-AUTOMATOR-1.0.0"
+               "hash": "TODO-HASH",
+               "b2cs": b2cs,
+               "supeco": supeco,
+               "doc_issue": {"doc_det": doc_ranges}
+           }
+
+5. DATA CLEANING
+   └─> _clean_nan_values(gstr)
+       └─> Recursively replace NaN/NaT/inf with None
+
+6. DATABASE SAVE
+   └─> crud.create_upload()
+   └─> crud.create_job()
+   └─> crud.log_audit()
+   └─> crud.create_processed_payload()
+
+7. RESPONSE
+   └─> Return GSTResponse:
+       {
+           "status": "ok",
+           "file": "GSTR1_from_amazon_{fp}.json",
+           "json": gstr,
+           "fileId": file_id
+       }
+
+================================================================================
+                            KEY ISSUES IDENTIFIED
+================================================================================
+
+❌ ISSUE 1: Period Format Inconsistency
+   - Period input: MMYYYY format
+   - Default period: MMYYYY format
+   - But fp in generate_gstr1: Uses YYYY-MM when defaulting
+   - Fix: Convert MMYYYY → YYYY-MM consistently
+
+❌ ISSUE 2: Supeco Structure Wrong
+   - Using "etin" instead of "supgstin"
+   - Missing "taxval" field
+   - Missing "cess" field
+   - Missing "flag" field
+   - Fix: Use seller_gstin as supgstin, calculate taxval, add cess and flag
+
+❌ ISSUE 3: Version String Wrong
+   - Current: "PYGST-1.0"
+   - Expected: "GSTFLOW-AUTOMATOR-1.0.0"
+
+❌ ISSUE 4: Tax Value Calculation
+   - taxval = suppval - (igst + cgst + sgst)
+   - Currently not calculated
+
+================================================================================
+
+
+

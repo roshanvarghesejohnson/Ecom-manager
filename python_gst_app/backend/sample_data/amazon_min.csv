@@ -1,0 +1,3 @@
+Invoice Number,Invoice Date,Ship To State,Principal Amount,IGST Amount,CGST Amount,SGST Amount,IGST Rate,CGST Rate,SGST Rate,Seller GSTIN,Shipment Type
+IN-001,01/07/2025,Karnataka,1000,0,90,90,0,9,9,27ABCDE1234F1Z5,Shipment
+CN-002,02/07/2025,Delhi,800,144,0,0,18,0,0,27ABCDE1234F1Z5,Shipment

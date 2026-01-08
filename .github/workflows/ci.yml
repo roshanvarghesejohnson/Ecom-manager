@@ -9,7 +9,37 @@ on:
   pull_request:
 
 jobs:
-  build:
+  python-backend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install backend dependencies
+        working-directory: python_gst_app/backend
+        run: pip install -r requirements.txt
+
+      - name: Run Alembic migrations (SQLite)
+        working-directory: python_gst_app/backend
+        env:
+          DATABASE_URL: sqlite:///./ci.db
+        run: alembic upgrade head
+
+      - name: Run backend tests
+        working-directory: python_gst_app/backend
+        env:
+          PYTHONPATH: app
+        run: pytest app/tests/unit app/tests/integration
+
+      - name: Build backend Docker image
+        run: docker build -t gstflow-backend:ci -f python_gst_app/backend/Dockerfile python_gst_app/backend
+
+  frontend:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -19,30 +49,12 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-
-      - name: Install backend dependencies
-        working-directory: server
-        run: npm install
-
-      - name: Lint backend
-        working-directory: server
-        run: npm run lint
-
-      - name: Type-check backend
-        working-directory: server
-        run: npm run typecheck
-
-      - name: Test backend
-        working-directory: server
-        run: npm run test -- --ci --runInBand
-
-      - name: Build backend
-        working-directory: server
-        run: npm run build
+          cache: npm
+          cache-dependency-path: client/package-lock.json
 
       - name: Install frontend dependencies
         working-directory: client
-        run: npm install
+        run: npm ci
 
       - name: Lint frontend
         working-directory: client
@@ -52,8 +64,24 @@ jobs:
         working-directory: client
         run: npm run build
 
-      - name: Build Docker image
-        run: docker build -t gstflow-automator:ci .
+  package:
+    runs-on: ubuntu-latest
+    needs:
+      - python-backend
+      - frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Create distributable zip
+        working-directory: python_gst_app
+        run: ./scripts/package_python_gst_app.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: python_gst_app
+          path: python_gst_app.zip
 
 
 

@@ -1,0 +1,45 @@
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: gstflow_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-gstflow}
+      POSTGRES_USER: ${POSTGRES_USER:-gstflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gstflow}
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    ports:
+      - '${POSTGRES_PORT:-5433}:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  backend:
+    build:
+      context: .
+    container_name: gstflow_backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://gstflow:gstflow@db:5432/gstflow}
+      JWT_SECRET: ${JWT_SECRET:-devsecret}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-*}
+    command: >
+      sh -c "alembic upgrade head && gunicorn ${APP_MODULE:-app.main:app} -k uvicorn.workers.UvicornWorker
+      -b 0.0.0.0:8000 --workers ${GUNICORN_WORKERS:-2} --timeout ${GUNICORN_TIMEOUT:-90}"
+    ports:
+      - '${API_PORT:-8000}:8000'
+    volumes:
+      - ./app:/app/app
+      - ./alembic:/app/alembic
+      - ./alembic.ini:/app/alembic.ini
+
+volumes:
+  postgres_data:
