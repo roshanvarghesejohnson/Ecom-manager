@@ -1,0 +1,2 @@
+Seller GSTIN,Order ID,Invoice Number,Invoice Date,Type,Sub Type,ID,Amount,Taxable Value,IGST Rate,IGST Amount,CGST Rate,CGST Amount,SGST Rate,SGST Amount,CESS Rate,CESS Amount,Deducted,Ship To State,Order?,TDS Rate,TDS Amount,IRN,Business Name,Business Number
+27DJSPB8010,OD4349193917,CALIIU2600000,2025-07-13,Credit Note,Sale,CALIIU2600000,30.0,28.57,5.0,1.43,0.0,0.0,0.0,0.0,0.5,0.143,0.14,Chhattisgarh,false,0.1,0.029,NA,NA,NA

@@ -24,13 +24,15 @@ from fastapi import (
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.db import crud
+from app.db import crud, models
 from app.db.session import get_db
 from app.services import exporter
 from app.services.amazon.parser import doc_ranges_amazon
+from app.services.flipkart.parser import parse_flipkart_tax_report
+from app.services.flipkart.gstr_generator import generate_flipkart_gstr1
+from app.services.flipkart.exporter import build_flipkart_excel_bytes
 from app.services.gstr import generate_gstr1
 from app.services.mapper_amazon import map_amazon_rows
-from app.services.mapper_flipkart import map_flipkart_rows
 
 logger = logging.getLogger(__name__)
 
@@ -385,17 +387,29 @@ async def _process_single_file(
     if platform not in ["amazon", "flipkart"]:
         raise HTTPException(status_code=400, detail=f"Unsupported platform: {platform}")
     
-    records = _read_file_directly(upload)
-    logger.info(f"_read_file_directly() output: records_count={len(records)}, sample_keys={list(records[0].keys())[:5] if records else []}")
-    
+    # Process files based on platform
     if platform == "amazon":
+        # Amazon: use raw file reading (existing behavior - UNCHANGED)
+        records = _read_file_directly(upload)
+        logger.info(f"_read_file_directly() output: records_count={len(records)}, sample_keys={list(records[0].keys())[:5] if records else []}")
         invoices, seller = map_amazon_rows(records)
         logger.info(f"map_amazon_rows() output: invoices_count={len(invoices)}, seller={seller}")
         gstr = generate_gstr1(invoices, seller, period, etin, doc_ranges_fn=doc_ranges_amazon)
     elif platform == "flipkart":
-        invoices, seller = map_flipkart_rows(records)
-        logger.info(f"map_flipkart_rows() output: invoices_count={len(invoices)}, seller={seller}")
-        gstr = generate_gstr1(invoices, seller, period, etin)
+        # Flipkart: use isolated Flipkart module
+        records = parse_flipkart_tax_report(upload)
+        logger.info(f"parse_flipkart_tax_report() output: records_count={len(records)}")
+        
+        if not records:
+            raise HTTPException(status_code=400, detail="No valid records found in Flipkart file")
+        
+        # Extract seller GSTIN from records (should be in all records)
+        seller = records[0].get("seller_gstin", "") if records else ""
+        if not seller:
+            raise HTTPException(status_code=400, detail="Seller GSTIN not found in Flipkart data")
+        
+        logger.info(f"Seller GSTIN: {seller}")
+        gstr = generate_flipkart_gstr1(records, seller, period)
     else:
         raise HTTPException(status_code=400, detail="Unsupported platform.")
     logger.info(f"generate_gstr1() output: gstr_keys={list(gstr.keys())}, fp={gstr.get('fp')}, b2cs_count={len(gstr.get('b2cs', []))}")
@@ -409,17 +423,25 @@ async def _process_single_file(
         uploaded_by=None,
     )
     crud.create_job(db, upload_id=db_upload.id, job_type=f"gst_{platform}")
+    # Determine invoice count for audit
+    invoice_count = len(records) if platform == "flipkart" else len(invoices)
     crud.log_audit(
         db,
         action=f"gst_{platform}",
-        payload={"upload_id": db_upload.id, "invoice_count": len(invoices)},
+        payload={"upload_id": db_upload.id, "invoice_count": invoice_count},
         user=None,
     )
 
     file_id = uuid.uuid4().hex
     cleaned_gstr = _clean_nan_values(gstr)
-    cleaned_invoices = _clean_nan_values(invoices)
-    cleaned_records = _clean_nan_values(records)
+    # For Flipkart: records are already normalized invoices
+    # For Amazon: invoices are mapped from records
+    if platform == "flipkart":
+        cleaned_invoices = _clean_nan_values(records)
+        cleaned_records = _clean_nan_values(records)
+    else:
+        cleaned_invoices = _clean_nan_values(invoices)
+        cleaned_records = _clean_nan_values(records)
     crud.create_processed_payload(
         db,
         upload_id=db_upload.id,
@@ -484,11 +506,18 @@ async def process_generic(
         logger.info(f"JSON payload parsed: records_count={len(records)}")
         
         if platform == "amazon":
+            # Amazon: map raw records (existing behavior - UNCHANGED)
             invoices, seller = map_amazon_rows(records)
             gstr = generate_gstr1(invoices, seller, safe_period, etin, doc_ranges_fn=doc_ranges_amazon)
         elif platform == "flipkart":
-            invoices, seller = map_flipkart_rows(records)
-            gstr = generate_gstr1(invoices, seller, safe_period, etin)
+            # Flipkart: use isolated Flipkart module for JSON payload
+            # Extract seller GSTIN from records
+            seller = ""
+            for record in records:
+                if record.get("seller_gstin"):
+                    seller = record["seller_gstin"]
+                    break
+            gstr = generate_flipkart_gstr1(records, seller, safe_period)
         else:
             raise HTTPException(status_code=400, detail="Unsupported platform.")
         
@@ -577,25 +606,45 @@ async def process_generic(
             all_records: list[dict[str, Any]] = []
             all_raw_records: list[dict[str, Any]] = []
             
+            # Process files based on platform
             for upload in platform_files:
                 _validate_file(upload)
-                records = _read_file_directly(upload)
+                
+                if platform_key == "amazon":
+                    # Amazon: use raw file reading (existing behavior - UNCHANGED)
+                    records = _read_file_directly(upload)
+                    logger.info(f"Parsed Amazon file {upload.filename}: {len(records)} records")
+                elif platform_key == "flipkart":
+                    # Flipkart: use isolated Flipkart module
+                    records = parse_flipkart_tax_report(upload)
+                    logger.info(f"Parsed Flipkart file {upload.filename}: {len(records)} records")
+                else:
+                    raise HTTPException(status_code=400, detail=f"Unsupported platform: {platform_key}")
+                
                 all_records.extend(records)
                 all_raw_records.extend(records)
-                logger.info(f"Parsed file {upload.filename}: {len(records)} records for platform {platform_key}")
             
             if not all_records:
                 raise HTTPException(status_code=400, detail=f"No valid records found in files for platform {platform_key}")
             
             # Map/normalize rows for this platform
             if platform_key == "amazon":
+                # Amazon: map raw records (existing behavior - UNCHANGED)
                 invoices, seller = map_amazon_rows(all_records)
                 logger.info(f"Merged {len(platform_files)} Amazon files: {len(invoices)} total invoices, seller={seller}")
                 gstr = generate_gstr1(invoices, seller, safe_period, etin, doc_ranges_fn=doc_ranges_amazon)
             elif platform_key == "flipkart":
-                invoices, seller = map_flipkart_rows(all_records)
-                logger.info(f"Merged {len(platform_files)} Flipkart files: {len(invoices)} total invoices, seller={seller}")
-                gstr = generate_gstr1(invoices, seller, safe_period, etin)
+                # Flipkart: use isolated Flipkart module
+                if not all_records:
+                    raise HTTPException(status_code=400, detail=f"No valid records found in Flipkart files")
+                
+                # Extract seller GSTIN from records (should be in all records)
+                seller = all_records[0].get("seller_gstin", "") if all_records else ""
+                if not seller:
+                    raise HTTPException(status_code=400, detail="Seller GSTIN not found in Flipkart data")
+                
+                logger.info(f"Merged {len(platform_files)} Flipkart files: {len(all_records)} total records, seller={seller}")
+                gstr = generate_flipkart_gstr1(all_records, seller, safe_period)
             else:
                 raise HTTPException(status_code=400, detail=f"Unsupported platform: {platform_key}")
             
@@ -720,13 +769,29 @@ async def export_xlsx(fileId: str, db: Session = Depends(get_db)) -> Response:
     record = crud.get_processed_payload(db, file_id=fileId)
     if not record:
         raise HTTPException(status_code=404, detail="fileId not found")
-    logger.info(f"Building Excel - raw_count={len(record.raw_json) if record.raw_json else 0}, normalized_count={len(record.normalized_json) if record.normalized_json else 0}")
-    buffer = exporter.build_excel_bytes(
-        record.raw_json,
-        record.normalized_json,
-        record.payload_json,
-    )
-    logger.info(f"build_excel_bytes() output: buffer_size={len(buffer)} bytes")
+    
+    # Get platform from upload record
+    upload_record = db.query(models.Upload).filter(models.Upload.id == record.upload_id).first()
+    platform = upload_record.platform.lower() if upload_record and upload_record.platform else "amazon"
+    
+    logger.info(f"Building Excel - platform={platform}, raw_count={len(record.raw_json) if record.raw_json else 0}, normalized_count={len(record.normalized_json) if record.normalized_json else 0}")
+    
+    # Use Flipkart exporter for Flipkart, Amazon exporter for others
+    if platform == "flipkart":
+        buffer = build_flipkart_excel_bytes(
+            record.raw_json,
+            record.normalized_json,
+            record.payload_json,
+        )
+        logger.info(f"build_flipkart_excel_bytes() output: buffer_size={len(buffer)} bytes")
+    else:
+        buffer = exporter.build_excel_bytes(
+            record.raw_json,
+            record.normalized_json,
+            record.payload_json,
+        )
+        logger.info(f"build_excel_bytes() output: buffer_size={len(buffer)} bytes")
+    
     headers = {"Content-Disposition": f"attachment; filename=gstflow-{fileId}.xlsx"}
     logger.info(f"export_xlsx() output: filename=gstflow-{fileId}.xlsx, content_length={len(buffer)}")
     return Response(
